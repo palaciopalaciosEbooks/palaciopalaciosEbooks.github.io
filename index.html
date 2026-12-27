@@ -1,1 +1,92 @@
+<!doctype html>
+<html lang="es"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Palacio Palacios Ebooks</title>
+<link href="https://fonts.googleapis.com/css2?family=Cormorant+Garamond:wght@600&family=Jost:wght@400;500&display=swap" rel="stylesheet">
+<style>
+:root{--v:#0f6b63;--o:#0A2f2c;--b:#f4f6f8;--n:#000;--d:#c2ad91}
+*{box-sizing:border-box}body{margin:0;background:var(--b);color:var(--n);font:16px/1.6 Jost,sans-serif}
+h1,h2,h3{font-family:'Cormorant Garamond',serif;line-height:1.15}
+header{background:var(--n);color:var(--b);text-align:center;padding:24px 16px}
+header img{width:180px;max-width:60%}h1{font-size:2.3rem;margin:8px}
+nav{position:sticky;top:0;background:var(--o);display:flex;gap:4px;overflow-x:auto;padding:8px;z-index:2}
+nav button{background:none;white-space:nowrap}
+main{max-width:960px;margin:auto;padding:16px}
+button,.btn{background:var(--v);color:#fff;border:0;border-radius:3px;padding:10px 16px;font:500 1rem Jost;cursor:pointer}
+input,textarea,select{width:100%;padding:10px;margin:4px 0 12px;border:1px solid #aaa;border-radius:3px;font:inherit;background:#fff}
+.grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(240px,1fr));gap:24px}
+article{border-top:2px solid var(--d);padding-top:12px}article img{width:100%;aspect-ratio:3/4;object-fit:cover}
+#msg{position:fixed;bottom:12px;left:12px;right:12px;background:var(--o);color:#fff;padding:12px}#msg:empty{display:none}
+footer{background:var(--o);color:var(--b);text-align:center;padding:24px}
+#info{max-width:960px;margin:auto;padding:16px;white-space:pre-line}#wa{position:fixed;right:12px;bottom:80px;text-decoration:none}
+</style></head><body>
+<header><img src="logo.png" alt="Palacio Palacios" onerror="this.remove()"><h1 id="tit">Palacio Palacios Ebooks</h1><p id="sub">Libros digitales para aprender desde cualquier lugar.</p></header>
+<nav><button data-v="tienda">Ebooks</button><button data-v="citas">Agendar cita</button><button data-v="cuenta">Mi cuenta</button><button data-v="admin" id="nadm" hidden>Administrar</button></nav>
+<main id="app">Cargando…</main><section id="info"></section><a id="wa" class="btn" target="_blank" rel="noopener" hidden>WhatsApp</a><div id="msg" role="status"></div>
+<footer>Palacio Palacios Ebooks</footer>
+<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.45.4/dist/umd/supabase.min.js"></script>
+<script>
+let cfg={};
+const db=supabase.createClient('https://ueemfzwphgcouxpbtizc.supabase.co','sb_publishable_AsFJk1hZ9bAG5EWl4X9O_A_2G2PrZKp');
+const $=s=>document.querySelector(s),app=$('#app');
+const esc=s=>String(s??'').replace(/[&<>"']/g,c=>'&#'+c.charCodeAt(0)+';');
+const cop=n=>n?'$'+n.toLocaleString('es-CO')+' COP':'Gratis';
+let user=null,admin=false,view='tienda';
+const say=t=>{$('#msg').textContent=t;setTimeout(()=>$('#msg').textContent='',5000)};
+const check=({data,error},ok)=>{if(error){say('No se pudo completar: '+error.message);throw error}if(ok)say(ok);return data};
+const form=(id,fn)=>$(id).onsubmit=async e=>{e.preventDefault();const b=e.target.querySelector('button');b.disabled=true;try{await fn(new FormData(e.target),e)}finally{b.disabled=false}};
 
+const CAMPOS=['whatsapp','titulo','subtitulo','sobre_nosotros','como_comprar','preguntas'];
+async function ajustes(){const {data}=await db.from('settings').select('*').eq('id',1).single();if(!data)return;cfg=data;$('#tit').textContent=cfg.titulo;$('#sub').textContent=cfg.subtitulo;
+ $('#info').innerHTML=[['Sobre nosotros',cfg.sobre_nosotros],['Cómo comprar',cfg.como_comprar],['Preguntas frecuentes',cfg.preguntas]].filter(x=>x[1]).map(x=>`<h2>${x[0]}</h2><p>${esc(x[1])}</p>`).join('');
+ $('#wa').hidden=!cfg.whatsapp;$('#wa').href='https://wa.me/'+cfg.whatsapp.replace(/\D/g,'');}
+const views={
+async tienda(){
+ const books=check(await db.from('ebooks').select('*,reviews(*)').eq('published',true).order('created_at',{ascending:false}));
+ const orders=user?check(await db.from('orders').select('*').eq('user_id',user.id)):[];
+ app.innerHTML='<h2>Ebooks</h2><input id="q" placeholder="Buscar por título o categoría"><div class="grid">'+(books.map(k=>{
+  const o=orders.find(o=>o.ebook_id==k.id),mine=!k.price_cop||o?.status=='pagado',r=k.reviews;
+  const avg=r.length?(r.reduce((a,x)=>a+x.rating,0)/r.length).toFixed(1)+' ★ ('+r.length+')':'Sin reseñas todavía';
+  return `<article data-t="${esc(k.title+' '+k.category).toLowerCase()}">${k.cover_path?`<img src="${db.storage.from('covers').getPublicUrl(k.cover_path).data.publicUrl}" alt="">`:''}<h3>${esc(k.title)}</h3><p>${esc(k.description)}</p><p><b>${cop(k.price_cop)}</b>${k.price_cop?' / US$'+k.price_usd:''}<br>${avg}</p>
+  ${mine?`<button data-dl="${esc(k.pdf_path)}">Descargar PDF</button>`:o?'<p>Pedido pendiente de confirmar el pago.</p>':`<button data-buy="${k.id}" data-n="${esc(k.title)}">Pedir ebook</button>`}
+  <details><summary>Reseñas y comentarios</summary>${r.map(x=>`<p>${'★'.repeat(x.rating)} <b>${esc(x.author)}</b><br>${esc(x.comment)}</p>`).join('')}
+  ${user&&mine?`<form data-rev="${k.id}"><input name="author" placeholder="Tu nombre" required maxlength="60"><select name="rating"><option>5</option><option>4</option><option>3</option><option>2</option><option>1</option></select><textarea name="comment" placeholder="Tu comentario" maxlength="1000"></textarea><button>Publicar reseña</button></form>`:'<p>Para opinar, entra con tu cuenta y obtén el ebook.</p>'}</details></article>`}).join('')||'<p>Pronto publicaremos los primeros ebooks.</p>')+'</div>';
+ $('#q').oninput=e=>document.querySelectorAll('article').forEach(a=>a.hidden=!a.dataset.t.includes(e.target.value.toLowerCase()));
+ document.querySelectorAll('[data-rev]').forEach(f=>f.onsubmit=async e=>{e.preventDefault();const d=Object.fromEntries(new FormData(f));check(await db.from('reviews').insert({...d,ebook_id:f.dataset.rev}),'Reseña publicada');show()});
+},
+async citas(){
+ if(!user)return views.cuenta();
+ const mine=check(await db.from('appointments').select('*').eq('user_id',user.id).order('starts_at'));
+ app.innerHTML=`<h2>Agendar cita</h2><p>Lunes a viernes. Horas en Colombia.</p><form id="f"><label>Día<input type="date" name="d" required></label><label>Hora<select name="h">${[9,10,11,12,13,14,15,16].map(h=>`<option value="${String(h).padStart(2,'0')}">${h}:00</option>`).join('')}</select></label><label>Tema<textarea name="t" required maxlength="300"></textarea></label><button>Reservar cita</button></form><h3>Tus citas</h3>${mine.map(a=>`<p>${new Date(a.starts_at).toLocaleString('es',{dateStyle:'full',timeStyle:'short'})} (tu hora local)<br>${esc(a.topic)}</p>`).join('')||'<p>Aún no tienes citas.</p>'}`;
+ form('#f',async d=>{const {error}=await db.from('appointments').insert({starts_at:`${d.get('d')}T${d.get('h')}:00:00-05:00`,topic:d.get('t')});
+  if(error)return say(error.code=='23505'?'Ese horario ya está ocupado. Elige otro.':'Elige una fecha futura de lunes a viernes.');say('Cita reservada');show()});
+},
+async cuenta(){
+ if(user){app.innerHTML=`<h2>Mi cuenta</h2><p>${esc(user.email)}</p><button id="out">Cerrar sesión</button>`;$('#out').onclick=()=>db.auth.signOut();return}
+ app.innerHTML='<h2>Entra o crea tu cuenta</h2><form id="f"><input type="email" name="email" placeholder="Correo" required><input type="password" name="password" placeholder="Contraseña (mínimo 8)" minlength="8" required><button>Entrar</button> <button type="button" id="new">Crear cuenta</button></form>';
+ form('#f',async d=>{check(await db.auth.signInWithPassword(Object.fromEntries(d)))});
+ $('#new').onclick=async()=>{const f=$('#f');if(!f.reportValidity())return;check(await db.auth.signUp({...Object.fromEntries(new FormData(f)),options:{emailRedirectTo:location.href}}),'Revisa tu correo para confirmar la cuenta')};
+},
+async admin(){
+ const orders=check(await db.from('orders').select('*,ebooks(title)').eq('status','pendiente'));
+ const ap=check(await db.from('appointments').select('*').gte('starts_at',new Date().toISOString()).order('starts_at'));
+ app.innerHTML=`<h2>Subir ebook</h2><form id="f"><input name="title" placeholder="Título" required><textarea name="description" placeholder="Descripción"></textarea><input name="category" placeholder="Categoría" required><input name="price_cop" type="number" min="0" placeholder="Precio COP (0 = gratis)" required><input name="price_usd" type="number" min="0" step="0.01" placeholder="Precio USD" required><label>Portada<input type="file" name="cover" accept="image/*" required></label><label>PDF<input type="file" name="pdf" accept="application/pdf" required></label><button>Publicar ebook</button></form>
+ <h2>Pedidos pendientes</h2>${orders.map(o=>`<p>${esc(o.email)}: ${esc(o.ebooks.title)} <button data-paid="${o.id}">Confirmar pago recibido</button></p>`).join('')||'<p>No hay pedidos pendientes.</p>'}
+ <h2>Próximas citas</h2>${ap.map(a=>`<p>${new Date(a.starts_at).toLocaleString('es')}: ${esc(a.email)}, ${esc(a.topic)}</p>`).join('')||'<p>No hay citas.</p>'}`;
+ const books=check(await db.from('ebooks').select('*').order('created_at',{ascending:false}));
+ app.insertAdjacentHTML('beforeend','<h2>Mis ebooks</h2>'+books.map(k=>`<details><summary>${esc(k.title)}${k.published?'':' (oculto)'}</summary><form data-ed="${k.id}">${['title','description','category','price_cop','price_usd'].map((c,i)=>`<label>${['Título','Descripción','Categoría','Precio COP','Precio USD'][i]}<input name="${c}" value="${esc(k[c])}"></label>`).join('')}<label>Visible<select name="published"><option value="true">Sí</option><option value="false" ${k.published?'':'selected'}>No</option></select></label><button>Guardar cambios</button> <button type="button" data-del="${k.id}">Eliminar</button></form></details>`).join('')+'<h2>Ajustes</h2><form id="s">'+CAMPOS.map(c=>`<label>${c.replace('_',' ')}<textarea name="${c}">${esc(cfg[c])}</textarea></label>`).join('')+'<button>Guardar ajustes</button></form>');
+ form('#s',async d=>{check(await db.from('settings').update(Object.fromEntries(d)).eq('id',1),'Ajustes guardados');await ajustes();});
+ document.querySelectorAll('[data-ed]').forEach(f=>f.onsubmit=async e=>{e.preventDefault();check(await db.from('ebooks').update(Object.fromEntries(new FormData(f))).eq('id',f.dataset.ed),'Ebook actualizado');show();});
+ form('#f',async(d,e)=>{const row=Object.fromEntries(['title','description','category','price_cop','price_usd'].map(k=>[k,d.get(k)]));
+  for(const [field,bucket] of [['cover','covers'],['pdf','pdfs']]){const file=d.get(field),path=crypto.randomUUID()+'.'+file.name.split('.').pop();check(await db.storage.from(bucket).upload(path,file));row[field+'_path']=path}
+  check(await db.from('ebooks').insert(row),'Ebook publicado');e.target.reset()});
+}};
+
+async function show(){await views[view]()}
+app.onclick=async e=>{const {dl,buy,paid,n,del}=e.target.dataset;
+ if(del&&confirm('Se borrarán también sus pedidos y reseñas. Para conservarlos, ponlo en Visible: No. ¿Eliminar?')){check(await db.from('ebooks').delete().eq('id',del),'Ebook eliminado');show();}
+ if(dl){if(!user){view='cuenta';return show()}location.href=check(await db.storage.from('pdfs').createSignedUrl(dl,120,{download:true})).signedUrl}
+ if(buy){if(!user){view='cuenta';return show()}check(await db.from('orders').insert({ebook_id:buy}),'Pedido registrado. Te contactaremos para el pago.');if(cfg.whatsapp)location.href=`https://wa.me/${cfg.whatsapp.replace(/\D/g,'')}?text=${encodeURIComponent('Quiero pagar el ebook '+n)}`;show()}
+ if(paid){check(await db.from('orders').update({status:'pagado'}).eq('id',paid),'Pago confirmado');show()}};
+document.querySelectorAll('nav button').forEach(b=>b.onclick=()=>{view=b.dataset.v;show()});
+db.auth.onAuthStateChange((_,s)=>setTimeout(async()=>{user=s?.user||null;admin=user?!!(await db.from('admins').select('*')).data?.length:false;$('#nadm').hidden=!admin;await ajustes();show()}));
+</script></body></html>
